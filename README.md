@@ -326,13 +326,13 @@ By building this JPEG compressor from scratch, you've learned:
 
 - This is an **educational implementation** demonstrating JPEG concepts
 - Production JPEG uses additional features: Huffman coding, progressive encoding, etc.
-- The implementation prioritizes clarity over speed; optimization possible using Cython
+- The implementation prioritizes clarity over speed; optimization is possible using Cython
 - PSNR metric works best for natural photographs; consider SSIM for artificial/geometric images
 
 ---
 
 ## 🤝 Contact
 
-**Author:** Bhavesh Gaikwad
-**GitHub:** [@BhaveshG29](https://github.com/BhaveshG29)
-**LinkedIn:** [Bhavesh Gaikwad](www.linkedin.com/in/bhavesh-gaikwad-663a34257)
+- **Author:** Bhavesh Gaikwad
+- **GitHub:** [@BhaveshG29](https://github.com/BhaveshG29)
+- **LinkedIn:** [Bhavesh Gaikwad](www.linkedin.com/in/bhavesh-gaikwad-663a34257)
