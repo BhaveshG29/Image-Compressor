@@ -19,6 +19,18 @@ def imgconvert(path, imgtype):
 
     return Y, Cb, Cr
 
+#Safe-Padding To safe compiling while compressing the image
+def pad_to_multiple(img, z, mode="edge"):
+    """
+    Pads image so H and W are multiples of 'z'
+    """
+    h, w = img.shape
+    pad_h = (z - h % z) % z
+    pad_w = (z - w % z) % z
+
+    padded = np.pad(img,((0, pad_h), (0, pad_w)),mode=mode)
+    return padded, (h, w)
+
 
 #Chroma Subsampling
 def subsampling(Cb, Cr):
@@ -26,14 +38,19 @@ def subsampling(Cb, Cr):
     #Size of Cb & Cr ==> H/2 and W/2
     #While Size of Y same ==> H and W
 
+    Cb, orig_shape = pad_to_multiple(Cb, 2)
+    Cr, _ = pad_to_multiple(Cr, 2) #Same original Shape
+
     Cb_sub = 0.25 * (Cb[0::2, 0::2] + Cb[1::2, 0::2] + Cb[0::2, 1::2] + Cb[1::2, 1::2])
     Cr_sub = 0.25 * (Cr[0::2, 0::2] + Cr[1::2, 0::2] + Cr[0::2, 1::2] + Cr[1::2, 1::2])
 
-    return Cb_sub, Cr_sub
+    return Cb_sub, Cr_sub, orig_shape
 
 
 #Discrete Cosine Transformation (type-2) of the YCbCr Image
 def DCT(image):
+    image, orig_shape = pad_to_multiple(image, 8) #Padded image
+
     h,w = image.shape
     dct_converted = np.zeros((h,w))
 
@@ -44,7 +61,7 @@ def DCT(image):
             result = dct(dct(block.T, norm='ortho').T, norm='ortho')
             dct_converted[i:i+8, j:j+8] = result
 
-    return dct_converted
+    return dct_converted, orig_shape
 
 
 #JPEG Standard Quantization Tables
@@ -200,6 +217,10 @@ def Dequantize(img, table_type="Chrominance"):
     
     return deq_blocks
 
+def unpad(img, orig_shape):
+    h, w = orig_shape
+    return img[:h, :w]
+
 #For A Paticular Block
 def IDCT_block(block):
     idct_rows = idct(block, axis=0, type=2, norm='ortho')
@@ -260,7 +281,7 @@ def inv_convert(Y, Cb, Cr):
 
 
 
-def decompose(RLE_Y, RLE_Cb, RLE_Cr, h_img, w_img):
+def decompose(RLE_Y, RLE_Cb, RLE_Cr, Y_pad_shape, Y_orig_shape,Cb_pad_shape, Cb_orig_shape,Cr_pad_shape, Cr_orig_shape):
     
     RLD_Y = RLD_ALL(RLE_Y)
     RLD_Cb = RLD_ALL(RLE_Cb)
@@ -278,11 +299,24 @@ def decompose(RLE_Y, RLE_Cb, RLE_Cr, h_img, w_img):
     IDCT_Cb = IDCT_ALL(deq_Cb)
     IDCT_Cr = IDCT_ALL(deq_Cr)
 
-    re_Y = reconstruct_img(IDCT_Y, h_img, w_img)
-    re_Cb = reconstruct_img(IDCT_Cb, h_img//2, w_img//2)
-    re_Cr = reconstruct_img(IDCT_Cr, h_img//2, w_img//2)
-    
-    Cb_full, Cr_full = unsample(re_Cb, re_Cr, h_img, w_img)
+    hY_pad, wY_pad = Y_pad_shape
+    re_Y = reconstruct_img(IDCT_Y, hY_pad, wY_pad)
+
+    hCb_pad, wCb_pad = Cb_pad_shape
+    re_Cb = reconstruct_img(IDCT_Cb, hCb_pad, wCb_pad)
+
+    hCr_pad, wCr_pad = Cr_pad_shape
+    re_Cr = reconstruct_img(IDCT_Cr, hCr_pad, wCr_pad)
+
+    # re_Y = reconstruct_img(IDCT_Y, h_img, w_img)
+    # re_Cb = reconstruct_img(IDCT_Cb, h_img//2, w_img//2)
+    # re_Cr = reconstruct_img(IDCT_Cr, h_img//2, w_img//2)
+
+    re_Y  = unpad(re_Y,  Y_orig_shape)
+    re_Cb = unpad(re_Cb, Cb_orig_shape)
+    re_Cr = unpad(re_Cr, Cr_orig_shape)
+
+    Cb_full, Cr_full = unsample(re_Cb, re_Cr, Y_orig_shape[0], Y_orig_shape[1])
     
     compressed_img = inv_convert(re_Y, Cb_full, Cr_full)
 
@@ -342,13 +376,18 @@ def PNSR(real, compressed):
 
 def compressor(input_path, imgtype, output_path):
     Y, Cb, Cr = imgconvert(input_path, imgtype)
-    Cb_sub, Cr_sub = subsampling(Cb, Cr)
+    Cb_sub, Cr_sub, _ = subsampling(Cb, Cr)
     
-    h, w = Y.shape
+    Cb_pad, Cb_orig_shape = pad_to_multiple(Cb_sub, 8)
+    Cr_pad, Cr_orig_shape = pad_to_multiple(Cr_sub, 8)
 
-    dct_Y = DCT(Y)      
-    dct_Cb = DCT(Cb_sub) 
-    dct_Cr = DCT(Cr_sub) 
+    Y_pad, Y_orig_shape = pad_to_multiple(Y, 8)
+    #h_pad, w_pad = Y_pad.shape
+
+
+    dct_Y, _ = DCT(Y_pad)      
+    dct_Cb, _ = DCT(Cb_pad) 
+    dct_Cr, _ = DCT(Cr_pad) 
     
     #print("OG:\n",dct_Y[0:9, 0:9],"\n\n")
 
@@ -364,7 +403,8 @@ def compressor(input_path, imgtype, output_path):
     RLE_Cb = RLE_ALL(zig_Cb)
     RLE_Cr = RLE_ALL(zig_Cr)
     
-    final_img = decompose(RLE_Y, RLE_Cb, RLE_Cr, h, w)
+    final_img = decompose(RLE_Y, RLE_Cb, RLE_Cr, Y_pad.shape, Y_orig_shape, Cb_pad.shape, Cb_orig_shape, Cr_pad.shape, Cr_orig_shape)
+
 
     real_img = mpimg.imread(input_path)
     Quality = PNSR(real_img, final_img)
